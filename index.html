@@ -382,7 +382,7 @@
   // --- API Calls ---
   async function askGemini(chat, isVoiceMode) {
     if (!settings.geminiKey) throw new Error('Не указан Gemini API Key');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
     const contents = chat.messages
       .filter(m => !m.isError)
       .map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.text }] }));
