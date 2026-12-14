@@ -90,9 +90,11 @@
     .field label { color: var(--muted); }
     .field input[type="text"], .field input[type="password"], .field textarea, .field select {
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+      border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit; width: 100%;
     }
+    .inline-row { display: flex; gap: 8px; align-items: center; }
     .field-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+    .hint { font-size: 11px; color: var(--muted); line-height: 1.35; }
 
     #combat-screen {
       position: fixed; inset: 0; background: #000000; z-index: 100;
@@ -165,16 +167,31 @@
       <input type="password" id="set-groq-key" placeholder="gsk_...">
     </div>
     <div class="field">
+      <label>Голос озвучки</label>
+      <div class="inline-row">
+        <select id="set-voice"></select>
+        <button class="btn" type="button" onclick="testVoice()">🔊 Тест</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Скорость озвучки: <span id="rate-val">1.0</span>x</label>
+      <input type="range" id="set-rate" min="0.4" max="2.0" step="0.1" oninput="document.getElementById('rate-val').textContent=this.value">
+    </div>
+    <div class="field">
+      <label>Микрофон (устройство ввода)</label>
+      <div class="inline-row">
+        <select id="set-mic"></select>
+        <button class="btn" type="button" onclick="refreshMics(true)" title="Обновить список микрофонов">🔄</button>
+      </div>
+      <div class="hint">Вывод звука (динамик / наушники) управляется системой Android автоматически.</div>
+    </div>
+    <div class="field">
       <label>Словарь терминов для распознавания речи (Whisper)</label>
       <textarea id="set-stt-prompt" rows="2" placeholder="диод Шоттки, ФЧХ, АЧХ, транзистор, ВАХ, ОУ..."></textarea>
     </div>
     <div class="field">
       <label>Универсальный системный промпт</label>
       <textarea id="set-sys-prompt" rows="4"></textarea>
-    </div>
-    <div class="field">
-      <label>Скорость озвучки: <span id="rate-val">1.2</span>x</label>
-      <input type="range" id="set-rate" min="0.8" max="2.0" step="0.1" oninput="document.getElementById('rate-val').textContent=this.value">
     </div>
     <div class="field">
       <label>Длина аудио-буфера (секунд)</label>
@@ -223,9 +240,11 @@
     llmProvider: settings.llmProvider || 'auto',
     geminiKey: settings.geminiKey || '',
     groqKey: settings.groqKey || '',
+    voiceURI: settings.voiceURI || '',
+    micId: settings.micId || '',
     sttPrompt: settings.sttPrompt || '',
     sysPrompt: settings.sysPrompt || DEFAULT_SYS_PROMPT,
-    rate: settings.rate || 1.2,
+    rate: settings.rate || 1.0,
     bufferSec: settings.bufferSec || 45,
     vibrate: settings.vibrate !== undefined ? settings.vibrate : true,
     swapZones: settings.swapZones || false
@@ -233,6 +252,73 @@
 
   let db, chats = [], activeChatId = null;
 
+  // --- Voices & Microphones ---
+  function populateVoices() {
+    const sel = document.getElementById('set-voice');
+    if (!sel) return;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const current = sel.value || settings.voiceURI;
+    sel.innerHTML = '<option value="">По умолчанию (системный)</option>';
+
+    const sorted = [...voices].sort((a, b) => {
+      const aRu = a.lang.toLowerCase().startsWith('ru') ? 0 : 1;
+      const bRu = b.lang.toLowerCase().startsWith('ru') ? 0 : 1;
+      if (aRu !== bRu) return aRu - bRu;
+      return a.name.localeCompare(b.name);
+    });
+
+    sorted.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      opt.textContent = `${v.name} (${v.lang})`;
+      sel.appendChild(opt);
+    });
+    sel.value = current;
+  }
+
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.onvoiceschanged = populateVoices;
+    populateVoices();
+  }
+
+  function testVoice() {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance('Проверка голоса и скорости чтения. Диод Шоттки.');
+    u.lang = 'ru-RU';
+    u.rate = parseFloat(document.getElementById('set-rate').value) || 1.0;
+    const uri = document.getElementById('set-voice').value;
+    if (uri) {
+      const v = window.speechSynthesis.getVoices().find(x => x.voiceURI === uri);
+      if (v) u.voice = v;
+    }
+    window.speechSynthesis.speak(u);
+  }
+
+  async function refreshMics(askPermission = false) {
+    const sel = document.getElementById('set-mic');
+    if (!sel || !navigator.mediaDevices) return;
+    try {
+      if (askPermission) {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach(t => t.stop());
+      }
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter(d => d.kind === 'audioinput');
+      const current = sel.value || settings.micId;
+      sel.innerHTML = '<option value="">По умолчанию (система)</option>';
+      mics.forEach((m, i) => {
+        const opt = document.createElement('option');
+        opt.value = m.deviceId;
+        opt.textContent = m.label || `Микрофон ${i + 1}`;
+        sel.appendChild(opt);
+      });
+      sel.value = current;
+    } catch (err) {
+      if (askPermission) alert('Нет доступа к микрофону: ' + err.message);
+    }
+  }
+
+  // --- IndexedDB ---
   function initDB() {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open('VoiceAssistantDB', 1);
@@ -371,7 +457,6 @@
     return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   }
 
-  // --- Image compression (max 1280px JPEG) ---
   function compressImage(file) {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -395,7 +480,6 @@
     });
   }
 
-  // --- File Upload (Images, PDF, DOCX, TXT, MD) ---
   async function handleFileUpload(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -472,7 +556,7 @@
     }
   }
 
-  // --- LLM Calls (Gemini + Groq Vision/Text Fallback) ---
+  // --- LLM Calls ---
   async function askGroqLLM(chat, isVoiceMode) {
     if (!settings.groqKey) throw new Error('Не указан Groq API Key');
     const validMsgs = chat.messages.filter(m => !m.isError);
@@ -558,7 +642,6 @@
     return await askGemini(chat, isVoiceMode, true);
   }
 
-  // --- STT (Groq Whisper Large v3) ---
   async function transcribeGroq(wavBlob) {
     if (!settings.groqKey) throw new Error('Не указан Groq API Key');
     const fd = new FormData();
@@ -583,13 +666,19 @@
     return (data.text || '').trim();
   }
 
-  // --- Clean Native-Rate Audio Ring Buffer ---
+  // --- Audio Ring Buffer ---
   let audioCtx, mediaStream, processor, ringBuffer, writePtr = 0, totalSamples = 0, nativeSR = 48000;
 
   async function startAudioCapture() {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true }
-    });
+    const audioConstraints = {
+      echoCancellation: false,
+      noiseSuppression: true,
+      autoGainControl: true
+    };
+    if (settings.micId) {
+      audioConstraints.deviceId = { ideal: settings.micId };
+    }
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     nativeSR = audioCtx.sampleRate;
     const src = audioCtx.createMediaStreamSource(mediaStream);
@@ -648,7 +737,11 @@
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ru-RU';
-    u.rate = parseFloat(settings.rate) || 1.2;
+    u.rate = parseFloat(settings.rate) || 1.0;
+    if (settings.voiceURI) {
+      const v = window.speechSynthesis.getVoices().find(x => x.voiceURI === settings.voiceURI);
+      if (v) u.voice = v;
+    }
     u.onend = () => clearAudioBuffer();
     window.speechSynthesis.speak(u);
   }
@@ -783,15 +876,23 @@
     document.getElementById('set-buffer').value = settings.bufferSec;
     document.getElementById('set-vibrate').checked = settings.vibrate;
     document.getElementById('set-swap').checked = settings.swapZones;
+    populateVoices();
+    document.getElementById('set-voice').value = settings.voiceURI;
+    refreshMics(false);
     document.getElementById('settings-modal').classList.add('open');
   }
 
-  function closeSettings() { document.getElementById('settings-modal').classList.remove('open'); }
+  function closeSettings() {
+    window.speechSynthesis.cancel();
+    document.getElementById('settings-modal').classList.remove('open');
+  }
 
   function saveSettings() {
     settings.llmProvider = document.getElementById('set-llm-provider').value;
     settings.geminiKey = document.getElementById('set-gemini-key').value.trim();
     settings.groqKey = document.getElementById('set-groq-key').value.trim();
+    settings.voiceURI = document.getElementById('set-voice').value;
+    settings.micId = document.getElementById('set-mic').value;
     settings.sttPrompt = document.getElementById('set-stt-prompt').value;
     settings.sysPrompt = document.getElementById('set-sys-prompt').value;
     settings.rate = parseFloat(document.getElementById('set-rate').value);
