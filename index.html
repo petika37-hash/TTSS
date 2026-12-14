@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Voice AI Assistant</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --border: #262b36;
+      --text: #e6e9ef;
+      --muted: #8b949e;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); height: 100dvh; display: flex; overflow: hidden;
+    }
+
+    /* Sidebar */
+    #sidebar {
+      width: 260px; background: var(--panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; transition: transform 0.2s; z-index: 20;
+    }
+    .sidebar-header { padding: 14px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; }
+    #chat-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    .chat-item {
+      padding: 10px 12px; border-radius: 8px; cursor: pointer; display: flex;
+      justify-content: space-between; align-items: center; font-size: 14px; color: var(--muted);
+    }
+    .chat-item.active { background: #232834; color: var(--text); font-weight: 500; }
+    .chat-item-actions { display: flex; gap: 6px; opacity: 0.7; }
+    .chat-item-actions button { background: none; border: none; color: inherit; cursor: pointer; padding: 2px 4px; }
+
+    /* Main area */
+    #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    header {
+      height: 54px; padding: 0 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--panel);
+    }
+    .header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    #chat-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-right { display: flex; gap: 8px; }
+
+    button.btn {
+      background: #232834; color: var(--text); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 8px; font-size: 13px; cursor: pointer; white-space: nowrap;
+    }
+    button.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.btn-danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+
+    /* Messages */
+    #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .msg {
+      max-width: 85%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.45;
+      white-space: pre-wrap; word-wrap: break-word;
+    }
+    .msg.user { align-self: flex-end; background: #1e3a8a; color: #fff; }
+    .msg.model { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+    .msg.file { align-self: flex-end; background: #1f2937; border: 1px dashed var(--muted); font-size: 12px; color: var(--muted); }
+
+    /* Input bar */
+    #input-area {
+      padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel);
+      display: flex; gap: 8px; align-items: flex-end;
+    }
+    #msg-input {
+      flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px; font-size: 14px; resize: none; max-height: 120px; font-family: inherit;
+    }
+
+    /* Settings Modal */
+    #settings-modal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none;
+      align-items: center; justify-content: center; z-index: 50; padding: 16px;
+    }
+    #settings-modal.open { display: flex; }
+    .modal-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto; padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+    .field label { color: var(--muted); }
+    .field input[type="text"], .field input[type="password"], .field textarea, .field select {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+    }
+    .field-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+
+    /* Combat Mode (Black Screen) */
+    #combat-screen {
+      position: fixed; inset: 0; background: #000000; z-index: 100;
+      display: none; flex-direction: column; user-select: none; touch-action: none;
+    }
+    #combat-screen.active { display: flex; }
+    .combat-zone { flex: 1; width: 100%; }
+    #combat-status {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      color: #181818; font-size: 12px; pointer-events: none; text-align: center;
+    }
+
+    #menu-btn { display: none; }
+    @media (max-width: 700px) {
+      #sidebar { position: fixed; inset: 0 auto 0 0; transform: translateX(-100%); }
+      #sidebar.open { transform: translateX(0); }
+      #menu-btn { display: inline-block; }
+    }
+  </style>
+</head>
+<body>
+
+<aside id="sidebar">
+  <div class="sidebar-header">
+    <button class="btn btn-primary" style="flex:1" onclick="createChat()">+ Новый чат</button>
+    <button class="btn" id="close-sidebar" style="display:none" onclick="toggleSidebar(false)">✕</button>
+  </div>
+  <div id="chat-list"></div>
+</aside>
+
+<main id="main">
+  <header>
+    <div class="header-left">
+      <button class="btn" id="menu-btn" onclick="toggleSidebar(true)">☰</button>
+      <div id="chat-title">Загрузка...</div>
+    </div>
+    <div class="header-right">
+      <button class="btn" onclick="openSettings()">⚙️</button>
+      <button class="btn btn-primary" onclick="startCombatMode()">▶ Старт</button>
+    </div>
+  </header>
+
+  <div id="messages"></div>
+
+  <div id="input-area">
+    <input type="file" id="file-input" accept=".txt,.md,.pdf" style="display:none" onchange="handleFileUpload(event)">
+    <button class="btn" onclick="document.getElementById('file-input').click()" title="Прикрепить конспект (.txt, .md, .pdf)">📎</button>
+    <textarea id="msg-input" rows="1" placeholder="Инструкции, конспект или вопрос..."></textarea>
+    <button class="btn btn-primary" onclick="sendTextMessage()">↑</button>
+  </div>
+</main>
+
+<!-- Settings Modal -->
+<div id="settings-modal">
+  <div class="modal-box">
+    <h3>Настройки</h3>
+    <div class="field">
+      <label>Gemini API Key (Google AI Studio — бесплатно)</label>
+      <input type="password" id="set-gemini-key" placeholder="AIza...">
+    </div>
+    <div class="field">
+      <label>Groq API Key (Whisper STT — бесплатно)</label>
+      <input type="password" id="set-groq-key" placeholder="gsk_...">
+    </div>
+    <div class="field">
+      <label>Универсальный системный промпт</label>
+      <textarea id="set-sys-prompt" rows="4"></textarea>
+    </div>
+    <div class="field">
+      <label>Скорость озвучки: <span id="rate-val">1.2</span>x</label>
+      <input type="range" id="set-rate" min="0.8" max="2.0" step="0.1" oninput="document.getElementById('rate-val').textContent=this.value">
+    </div>
+    <div class="field">
+      <label>Длина аудио-буфера (секунд)</label>
+      <select id="set-buffer">
+        <option value="30">30 секунд</option>
+        <option value="45">45 секунд</option>
+        <option value="60">60 секунд</option>
+      </select>
+    </div>
+    <div class="field-row">
+      <span>Еле заметный виброотклик (15 мс)</span>
+      <input type="checkbox" id="set-vibrate">
+    </div>
+    <div class="field-row">
+      <span>Поменять зоны местами (Верх ↔ Низ)</span>
+      <input type="checkbox" id="set-swap">
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+      <button class="btn" onclick="exportChats()">Экспорт JSON</button>
+      <button class="btn" onclick="document.getElementById('import-input').click()">Импорт JSON</button>
+      <input type="file" id="import-input" accept=".json" style="display:none" onchange="importChats(event)">
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
+      <button class="btn" onclick="closeSettings()">Отмена</button>
+      <button class="btn btn-primary" onclick="saveSettings()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Combat Mode Screen -->
+<div id="combat-screen">
+  <div id="zone-top" class="combat-zone"></div>
+  <div id="zone-bottom" class="combat-zone"></div>
+  <div id="combat-status">●</div>
+</div>
+
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  const DEFAULT_SYS_PROMPT = `Ты скрытый голосовой помощник. Тебе приходит транскрипт живого диалога из аудитории с возможным шумом и посторонними репликами.
+Твоя задача:
+1. Выделить последний осмысленный вопрос собеседника/преподавателя. Игнорируй шум, чужие разговоры и просьбы повторить.
+2. Дать максимально краткий, точный и прямой ответ без воды, вводных слов и форматирования (ответ будет зачитан вслух).`;
+
+  // --- State & Settings ---
+  let settings = JSON.parse(localStorage.getItem('va_settings') || '{}');
+  settings = {
+    geminiKey: settings.geminiKey || '',
+    groqKey: settings.groqKey || '',
+    sysPrompt: settings.sysPrompt || DEFAULT_SYS_PROMPT,
+    rate: settings.rate || 1.2,
+    bufferSec: settings.bufferSec || 45,
+    vibrate: settings.vibrate !== undefined ? settings.vibrate : true,
+    swapZones: settings.swapZones || false
+  };
+
+  let db, chats = [], activeChatId = null;
+
+  // --- IndexedDB ---
+  function initDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('VoiceAssistantDB', 1);
+      req.onupgradeneeded = e => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains('chats')) d.createObjectStore('chats', { keyPath: 'id' });
+      };
+      req.onsuccess = e => { db = e.target.result; resolve(); };
+      req.onerror = reject;
+    });
+  }
+
+  function dbGetAll() {
+    return new Promise(res => {
+      const tx = db.transaction('chats', 'readonly');
+      const req = tx.objectStore('chats').getAll();
+      req.onsuccess = () => res(req.result.sort((a,b) => b.updated - a.updated));
+    });
+  }
+
+  function dbPut(chat) {
+    chat.updated = Date.now();
+    return new Promise(res => {
+      const tx = db.transaction('chats', 'readwrite');
+      tx.objectStore('chats').put(chat);
+      tx.oncomplete = res;
+    });
+  }
+
+  function dbDelete(id) {
+    return new Promise(res => {
+      const tx = db.transaction('chats', 'readwrite');
+      tx.objectStore('chats').delete(id);
+      tx.oncomplete = res;
+    });
+  }
+
+  // --- UI & Chat Management ---
+  async function loadChats() {
+    chats = await dbGetAll();
+    if (chats.length === 0) {
+      await createChat('Основной чат');
+      return;
+    }
+    if (!activeChatId || !chats.find(c => c.id === activeChatId)) {
+      activeChatId = chats[0].id;
+    }
+    renderSidebar();
+    renderMessages();
+  }
+
+  async function createChat(name) {
+    const title = name || prompt('Название чата (например, Электроника):', 'Новый предмет') || 'Новый чат';
+    const chat = { id: 'c_' + Date.now(), title, messages: [], updated: Date.now() };
+    await dbPut(chat);
+    activeChatId = chat.id;
+    await loadChats();
+    toggleSidebar(false);
+  }
+
+  async function renameChat(id, e) {
+    e.stopPropagation();
+    const chat = chats.find(c => c.id === id);
+    const title = prompt('Новое название:', chat.title);
+    if (title && title.trim()) {
+      chat.title = title.trim();
+      await dbPut(chat);
+      await loadChats();
+    }
+  }
+
+  async function deleteChat(id, e) {
+    e.stopPropagation();
+    if (!confirm('Удалить этот чат?')) return;
+    await dbDelete(id);
+    if (activeChatId === id) activeChatId = null;
+    await loadChats();
+  }
+
+  function getActiveChat() { return chats.find(c => c.id === activeChatId); }
+
+  function renderSidebar() {
+    const list = document.getElementById('chat-list');
+    list.innerHTML = '';
+    chats.forEach(c => {
+      const div = document.createElement('div');
+      div.className = 'chat-item' + (c.id === activeChatId ? ' active' : '');
+      div.onclick = () => { activeChatId = c.id; renderSidebar(); renderMessages(); toggleSidebar(false); };
+      div.innerHTML = `
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title)}</span>
+        <div class="chat-item-actions">
+          <button onclick="renameChat('${c.id}', event)">✎</button>
+          <button onclick="deleteChat('${c.id}', event)">🗑</button>
+        </div>`;
+      list.appendChild(div);
+    });
+  }
+
+  function renderMessages() {
+    const chat = getActiveChat();
+    if (!chat) return;
+    document.getElementById('chat-title').textContent = chat.title;
+    const box = document.getElementById('messages');
+    box.innerHTML = '';
+    chat.messages.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (m.isFile ? 'file' : m.role);
+      div.textContent = m.isFile ? `📎 Файл: ${m.fileName} (${m.text.length} симв.)` : m.text;
+      box.appendChild(div);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function toggleSidebar(open) {
+    document.getElementById('sidebar').classList.toggle('open', open);
+    document.getElementById('close-sidebar').style.display = open ? 'inline-block' : 'none';
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  // --- File Upload (.txt, .md, .pdf) ---
+  async function handleFileUpload(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    let text = '';
+    try {
+      if (file.name.toLowerCase().endsWith('.pdf')) {
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const content = await page.getTextContent();
+          text += content.items.map(it => it.str).join(' ') + '\n';
+        }
+      } else {
+        text = await file.text();
+      }
+      const chat = getActiveChat();
+      chat.messages.push({ role: 'user', text: `[Конспект из файла ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
+      await dbPut(chat);
+      renderMessages();
+    } catch (err) {
+      alert('Ошибка чтения файла: ' + err.message);
+    }
+    e.target.value = '';
+  }
+
+  // --- Text Chat ---
+  async function sendTextMessage() {
+    const inp = document.getElementById('msg-input');
+    const text = inp.value.trim();
+    if (!text) return;
+    inp.value = '';
+    const chat = getActiveChat();
+    chat.messages.push({ role: 'user', text });
+    await dbPut(chat);
+    renderMessages();
+
+    const reply = await askGemini(chat, false);
+    if (reply) {
+      chat.messages.push({ role: 'model', text: reply });
+      await dbPut(chat);
+      renderMessages();
+    }
+  }
+
+  // --- API Calls (Strict Free / No Retry on 429) ---
+  async function askGemini(chat, isVoiceMode) {
+    if (!settings.geminiKey) { alert('Укажите Gemini API Key в настройках'); return null; }
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
+    const contents = chat.messages.map(m => ({
+      role: m.role === 'model' ? 'model' : 'user',
+      parts: [{ text: m.text }]
+    }));
+    const body = { contents };
+    if (isVoiceMode && settings.sysPrompt.trim()) {
+      body.systemInstruction = { parts: [{ text: settings.sysPrompt.trim() }] };
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    if (res.status === 429 || res.status === 402 || res.status === 403) {
+      throw new Error('LIMIT_REACHED');
+    }
+    if (!res.ok) throw new Error('Gemini API Error: ' + res.status);
+    const data = await res.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || 'Нет ответа.';
+  }
+
+  async function transcribeGroq(wavBlob) {
+    if (!settings.groqKey) throw new Error('NO_GROQ_KEY');
+    const fd = new FormData();
+    fd.append('file', wavBlob, 'audio.wav');
+    fd.append('model', 'whisper-large-v3-turbo');
+    fd.append('language', 'ru');
+
+    const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + settings.groqKey },
+      body: fd
+    });
+
+    if (res.status === 429 || res.status === 402 || res.status === 403) {
+      throw new Error('LIMIT_REACHED');
+    }
+    if (!res.ok) throw new Error('Groq API Error: ' + res.status);
+    const data = await res.json();
+    return (data.text || '').trim();
+  }
+
+  // --- Audio Ring Buffer (16kHz Mono PCM -> WAV) ---
+  let audioCtx, mediaStream, processor, ringBuffer, writePtr = 0, totalSamples = 0;
+  const TARGET_SR = 16000;
+
+  async function startAudioCapture() {
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = audioCtx.createMediaStreamSource(mediaStream);
+    const maxSamples = TARGET_SR * settings.bufferSec;
+    ringBuffer = new Float32Array(maxSamples);
+    writePtr = 0; totalSamples = 0;
+
+    processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    const ratio = audioCtx.sampleRate / TARGET_SR;
+
+    processor.onaudioprocess = e => {
+      const input = e.inputBuffer.getChannelData(0);
+      for (let i = 0; i < input.length; i += ratio) {
+        ringBuffer[writePtr] = input[Math.floor(i)];
+        writePtr = (writePtr + 1) % maxSamples;
+        if (totalSamples < maxSamples) totalSamples++;
+      }
+    };
+    src.connect(processor);
+    processor.connect(audioCtx.destination);
+  }
+
+  function stopAudioCapture() {
+    if (processor) { processor.disconnect(); processor = null; }
+    if (audioCtx) { audioCtx.close(); audioCtx = null; }
+    if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+  }
+
+  function clearAudioBuffer() {
+    writePtr = 0; totalSamples = 0;
+  }
+
+  function getWavFromRingBuffer() {
+    const len = totalSamples;
+    if (len < TARGET_SR * 0.5) return null; // меньше 0.5 сек
+    const pcm = new Int16Array(len);
+    const maxSamples = ringBuffer.length;
+    const start = totalSamples < maxSamples ? 0 : writePtr;
+    for (let i = 0; i < len; i++) {
+      const s = Math.max(-1, Math.min(1, ringBuffer[(start + i) % maxSamples]));
+      pcm[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+    const buf = new ArrayBuffer(44 + pcm.byteLength);
+    const v = new DataView(buf);
+    const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    writeStr(0, 'RIFF'); v.setUint32(4, 36 + pcm.byteLength, true); writeStr(8, 'WAVE');
+    writeStr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, TARGET_SR, true); v.setUint32(28, TARGET_SR * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    writeStr(36, 'data'); v.setUint32(40, pcm.byteLength, true);
+    new Int16Array(buf, 44).set(pcm);
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  // --- TTS & Micro-Vibration ---
+  function vib(pattern) {
+    if (settings.vibrate && navigator.vibrate) navigator.vibrate(pattern);
+  }
+
+  function speak(text) {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ru-RU';
+    u.rate = parseFloat(settings.rate) || 1.2;
+    window.speechSynthesis.speak(u);
+  }
+
+  // --- Combat Mode ---
+  let wakeLock = null, isBusy = false;
+  let lastAnswers = []; // [последний, предпоследний, пред-предпоследний]
+  let exitTimer = null, answerTapTimer = null, answerTapCount = 0;
+  let repeatTapTimer = null, repeatTapCount = 0;
+
+  async function startCombatMode() {
+    if (!settings.geminiKey || !settings.groqKey) {
+      alert('Сначала укажите ключи Gemini и Groq в настройках (⚙️).');
+      return;
+    }
+    try {
+      await startAudioCapture();
+      if ('wakeLock' in navigator) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+      }
+      document.getElementById('combat-screen').classList.add('active');
+      if (document.documentElement.requestFullscreen) {
+        try { await document.documentElement.requestFullscreen(); } catch {}
+      }
+      vib(15);
+    } catch (err) {
+      alert('Нет доступа к микрофону: ' + err.message);
+    }
+  }
+
+  function exitCombatMode() {
+    clearTimeout(exitTimer);
+    window.speechSynthesis.cancel();
+    stopAudioCapture();
+    if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; }
+    if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    document.getElementById('combat-screen').classList.remove('active');
+    vib([20, 40, 20]);
+    renderMessages();
+  }
+
+  async function triggerAnswer() {
+    if (isBusy) return;
+    const wav = getWavFromRingBuffer();
+    if (!wav) { speak('Буфер пуст'); return; }
+    isBusy = true;
+    vib(15);
+    try {
+      const transcript = await transcribeGroq(wav);
+      clearAudioBuffer();
+      if (!transcript) { speak('Тишина'); isBusy = false; return; }
+
+      const chat = getActiveChat();
+      chat.messages.push({ role: 'user', text: `[Голос]: ${transcript}` });
+      const reply = await askGemini(chat, true);
+      chat.messages.push({ role: 'model', text: reply });
+      await dbPut(chat);
+
+      lastAnswers.unshift(reply);
+      if (lastAnswers.length > 3) lastAnswers.pop();
+      speak(reply);
+    } catch (err) {
+      if (err.message === 'LIMIT_REACHED') {
+        vib([25, 40, 25]);
+        speak('Лимит АПИ. Запрос остановлен.');
+      } else {
+        speak('Ошибка связи');
+      }
+    } finally {
+      isBusy = false;
+    }
+  }
+
+  function handleAnswerZoneTap() {
+    answerTapCount++;
+    clearTimeout(answerTapTimer);
+    answerTapTimer = setTimeout(() => {
+      if (answerTapCount === 1) {
+        triggerAnswer();
+      } else {
+        clearAudioBuffer();
+        vib([15, 30, 15]);
+      }
+      answerTapCount = 0;
+    }, 350);
+  }
+
+  function handleRepeatZoneTap() {
+    repeatTapCount++;
+    clearTimeout(repeatTapTimer);
+    repeatTapTimer = setTimeout(() => {
+      const idx = Math.min(repeatTapCount, 3) - 1;
+      if (lastAnswers[idx]) {
+        vib(15);
+        speak(lastAnswers[idx]);
+      } else {
+        speak('Нет записи');
+      }
+      repeatTapCount = 0;
+    }, 380);
+  }
+
+  // Touch handling for Combat Mode
+  const combatEl = document.getElementById('combat-screen');
+  let multiTouchActive = false;
+
+  combatEl.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if (e.touches.length >= 2) {
+      multiTouchActive = true;
+      clearTimeout(answerTapTimer); answerTapCount = 0;
+      clearTimeout(repeatTapTimer); repeatTapCount = 0;
+      if (!exitTimer) {
+        exitTimer = setTimeout(() => { exitCombatMode(); }, 2500);
+      }
+      return;
+    }
+    if (e.touches.length === 1 && !multiTouchActive) {
+      const y = e.touches[0].clientY;
+      const isTop = y < window.innerHeight / 2;
+      // По умолчанию: Верх = Повтор, Низ = Ответ (при swapZones наоборот)
+      const isAnswerZone = settings.swapZones ? isTop : !isTop;
+      if (isAnswerZone) handleAnswerZoneTap();
+      else handleRepeatZoneTap();
+    }
+  }, { passive: false });
+
+  combatEl.addEventListener('touchend', e => {
+    if (e.touches.length < 2) {
+      clearTimeout(exitTimer);
+      exitTimer = null;
+    }
+    if (e.touches.length === 0) multiTouchActive = false;
+  });
+
+  // --- Settings & Export/Import ---
+  function openSettings() {
+    document.getElementById('set-gemini-key').value = settings.geminiKey;
+    document.getElementById('set-groq-key').value = settings.groqKey;
+    document.getElementById('set-sys-prompt').value = settings.sysPrompt;
+    document.getElementById('set-rate').value = settings.rate;
+    document.getElementById('rate-val').textContent = settings.rate;
+    document.getElementById('set-buffer').value = settings.bufferSec;
+    document.getElementById('set-vibrate').checked = settings.vibrate;
+    document.getElementById('set-swap').checked = settings.swapZones;
+    document.getElementById('settings-modal').classList.add('open');
+  }
+
+  function closeSettings() {
+    document.getElementById('settings-modal').classList.remove('open');
+  }
+
+  function saveSettings() {
+    settings.geminiKey = document.getElementById('set-gemini-key').value.trim();
+    settings.groqKey = document.getElementById('set-groq-key').value.trim();
+    settings.sysPrompt = document.getElementById('set-sys-prompt').value;
+    settings.rate = parseFloat(document.getElementById('set-rate').value);
+    settings.bufferSec = parseInt(document.getElementById('set-buffer').value, 10);
+    settings.vibrate = document.getElementById('set-vibrate').checked;
+    settings.swapZones = document.getElementById('set-swap').checked;
+    localStorage.setItem('va_settings', JSON.stringify(settings));
+    closeSettings();
+  }
+
+  async function exportChats() {
+    const all = await dbGetAll();
+    const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'voice-chats-backup.json';
+    a.click();
+  }
+
+  async function importChats(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const arr = JSON.parse(await file.text());
+      for (const c of arr) await dbPut(c);
+      await loadChats();
+      alert('Чаты импортированы');
+    } catch { alert('Ошибка импорта JSON'); }
+    e.target.value = '';
+  }
+
+  // Init
+  initDB().then(loadChats);
+</script>
+</body>
+</html>
