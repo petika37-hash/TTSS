@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Voice AI Assistant</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <style>
     :root {
       --bg: #0f1115;
@@ -52,13 +53,19 @@
 
     #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
     .msg {
-      max-width: 85%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.45;
-      white-space: pre-wrap; word-wrap: break-word;
+      position: relative; max-width: 85%; padding: 10px 28px 10px 14px; border-radius: 12px;
+      font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-wrap: break-word;
     }
     .msg.user { align-self: flex-end; background: #1e3a8a; color: #fff; }
     .msg.model { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
     .msg.file { align-self: flex-end; background: #1f2937; border: 1px dashed var(--muted); font-size: 12px; color: var(--muted); }
     .msg.error { align-self: center; background: #3f1515; border: 1px solid var(--danger); color: #fca5a5; font-size: 12px; max-width: 95%; }
+    .msg img { max-width: 220px; max-height: 220px; border-radius: 8px; display: block; margin-top: 6px; }
+    .msg-del {
+      position: absolute; top: 6px; right: 6px; background: none; border: none;
+      color: inherit; opacity: 0.45; cursor: pointer; font-size: 12px; padding: 2px 4px;
+    }
+    .msg-del:hover { opacity: 1; }
 
     #input-area {
       padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel);
@@ -131,8 +138,8 @@
   <div id="messages"></div>
 
   <div id="input-area">
-    <input type="file" id="file-input" accept=".txt,.md,.pdf" style="display:none" onchange="handleFileUpload(event)">
-    <button class="btn" onclick="document.getElementById('file-input').click()" title="Прикрепить конспект (.txt, .md, .pdf)">📎</button>
+    <input type="file" id="file-input" accept=".txt,.md,.pdf,.docx,image/*" style="display:none" onchange="handleFileUpload(event)">
+    <button class="btn" onclick="document.getElementById('file-input').click()" title="Прикрепить фото, PDF, DOCX, TXT">📎</button>
     <textarea id="msg-input" rows="1" placeholder="Инструкции, конспект или вопрос..."></textarea>
     <button class="btn btn-primary" onclick="sendTextMessage()">↑</button>
   </div>
@@ -144,8 +151,8 @@
     <div class="field">
       <label>Мозг (LLM)</label>
       <select id="set-llm-provider">
-        <option value="auto">Gemini + авторезерв Groq Llama 3.3</option>
-        <option value="groq">Только Groq (Llama 3.3 70B — быстро и стабильно)</option>
+        <option value="auto">Gemini + авторезерв Groq</option>
+        <option value="groq">Только Groq (быстро и стабильно)</option>
         <option value="gemini">Только Gemini (3.5 Flash Lite)</option>
       </select>
     </div>
@@ -295,6 +302,14 @@
     await loadChats();
   }
 
+  async function deleteMessage(idx) {
+    const chat = getActiveChat();
+    if (!chat) return;
+    chat.messages.splice(idx, 1);
+    await dbPut(chat);
+    renderMessages();
+  }
+
   function getActiveChat() { return chats.find(c => c.id === activeChatId); }
 
   function renderSidebar() {
@@ -320,10 +335,28 @@
     document.getElementById('chat-title').textContent = chat.title;
     const box = document.getElementById('messages');
     box.innerHTML = '';
-    chat.messages.forEach(m => {
+    chat.messages.forEach((m, idx) => {
       const div = document.createElement('div');
-      div.className = 'msg ' + (m.isError ? 'error' : (m.isFile ? 'file' : m.role));
-      div.textContent = m.isFile ? `📎 Файл: ${m.fileName} (${m.text.length} симв.)` : m.text;
+      div.className = 'msg ' + (m.isError ? 'error' : (m.isFile || m.imageData ? 'file' : m.role));
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'msg-del';
+      delBtn.textContent = '✕';
+      delBtn.onclick = () => deleteMessage(idx);
+      div.appendChild(delBtn);
+
+      if (m.imageData) {
+        const label = document.createElement('div');
+        label.textContent = `🖼️ Фото: ${m.fileName}`;
+        div.appendChild(label);
+        const img = document.createElement('img');
+        img.src = `data:${m.mimeType};base64,${m.imageData}`;
+        div.appendChild(img);
+      } else {
+        const span = document.createElement('span');
+        span.textContent = m.isFile ? `📎 Файл: ${m.fileName} (${m.text.length} симв.)` : m.text;
+        div.appendChild(span);
+      }
       box.appendChild(div);
     });
     box.scrollTop = box.scrollHeight;
@@ -338,24 +371,75 @@
     return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   }
 
+  // --- Image compression (max 1280px JPEG) ---
+  function compressImage(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const MAX = 1280;
+        let w = img.width, h = img.height;
+        if (w > MAX || h > MAX) {
+          if (w > h) { h = Math.round(h * MAX / w); w = MAX; }
+          else { w = Math.round(w * MAX / h); h = MAX; }
+        }
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = c.toDataURL('image/jpeg', 0.78);
+        resolve(dataUrl.split(',')[1]);
+      };
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  // --- File Upload (Images, PDF, DOCX, TXT, MD) ---
   async function handleFileUpload(e) {
     const file = e.target.files[0];
     if (!file) return;
-    let text = '';
+    const name = file.name.toLowerCase();
+    const chat = getActiveChat();
+
     try {
-      if (file.name.toLowerCase().endsWith('.pdf')) {
+      if (file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/.test(name)) {
+        const base64 = await compressImage(file);
+        chat.messages.push({
+          role: 'user',
+          text: `[Изображение: ${file.name}]`,
+          imageData: base64,
+          mimeType: 'image/jpeg',
+          fileName: file.name
+        });
+      } else if (name.endsWith('.pdf')) {
         const buf = await file.arrayBuffer();
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        let text = '';
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const content = await page.getTextContent();
           text += content.items.map(it => it.str).join(' ') + '\n';
         }
+        if (text.trim().length < 50) {
+          alert('В этом PDF почти нет текста (похоже на скан/фото). Прикрепите нужные страницы как обычные картинки/скриншоты.');
+          e.target.value = '';
+          return;
+        }
+        chat.messages.push({ role: 'user', text: `[Конспект из PDF ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
+      } else if (name.endsWith('.docx')) {
+        const buf = await file.arrayBuffer();
+        const res = await mammoth.extractRawText({ arrayBuffer: buf });
+        chat.messages.push({ role: 'user', text: `[Конспект из DOCX ${file.name}]:\n${res.value}`, isFile: true, fileName: file.name });
+      } else if (name.endsWith('.txt') || name.endsWith('.md')) {
+        const text = await file.text();
+        chat.messages.push({ role: 'user', text: `[Конспект из файла ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
       } else {
-        text = await file.text();
+        alert('Поддерживаются только фото (JPG/PNG/WEBP), PDF, DOCX, TXT и MD.');
+        e.target.value = '';
+        return;
       }
-      const chat = getActiveChat();
-      chat.messages.push({ role: 'user', text: `[Конспект из файла ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
+
       await dbPut(chat);
       renderMessages();
     } catch (err) {
@@ -388,15 +472,29 @@
     }
   }
 
-  // --- LLM Calls (Gemini + Groq Fallback) ---
+  // --- LLM Calls (Gemini + Groq Vision/Text Fallback) ---
   async function askGroqLLM(chat, isVoiceMode) {
     if (!settings.groqKey) throw new Error('Не указан Groq API Key');
+    const validMsgs = chat.messages.filter(m => !m.isError);
+    const hasImages = validMsgs.some(m => m.imageData);
+    const model = hasImages ? 'meta-llama/llama-4-scout-17b-16e-instruct' : 'llama-3.3-70b-versatile';
+
     const messages = [];
     if (isVoiceMode && settings.sysPrompt.trim()) {
       messages.push({ role: 'system', content: settings.sysPrompt.trim() });
     }
-    chat.messages.filter(m => !m.isError).forEach(m => {
-      messages.push({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text });
+    validMsgs.forEach(m => {
+      if (m.imageData) {
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: m.text || 'Изучи это изображение.' },
+            { type: 'image_url', image_url: { url: `data:${m.mimeType};base64,${m.imageData}` } }
+          ]
+        });
+      } else {
+        messages.push({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text });
+      }
     });
 
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -405,7 +503,7 @@
         'Authorization': 'Bearer ' + settings.groqKey,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages })
+      body: JSON.stringify({ model, messages })
     });
 
     if (res.status === 429 || res.status === 402) throw new Error('LIMIT_REACHED');
@@ -423,7 +521,12 @@
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
     const contents = chat.messages
       .filter(m => !m.isError)
-      .map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.text }] }));
+      .map(m => {
+        const parts = [];
+        if (m.text) parts.push({ text: m.text });
+        if (m.imageData) parts.push({ inlineData: { mimeType: m.mimeType, data: m.imageData } });
+        return { role: m.role === 'model' ? 'model' : 'user', parts };
+      });
 
     const body = { contents };
     if (isVoiceMode && settings.sysPrompt.trim()) {
@@ -452,7 +555,7 @@
   async function askLLM(chat, isVoiceMode) {
     if (settings.llmProvider === 'groq') return await askGroqLLM(chat, isVoiceMode);
     if (settings.llmProvider === 'gemini') return await askGemini(chat, isVoiceMode, false);
-    return await askGemini(chat, isVoiceMode, true); // auto
+    return await askGemini(chat, isVoiceMode, true);
   }
 
   // --- STT (Groq Whisper Large v3) ---
@@ -462,9 +565,7 @@
     fd.append('file', wavBlob, 'audio.wav');
     fd.append('model', 'whisper-large-v3');
     fd.append('language', 'ru');
-    if (settings.sttPrompt.trim()) {
-      fd.append('prompt', settings.sttPrompt.trim());
-    }
+    if (settings.sttPrompt.trim()) fd.append('prompt', settings.sttPrompt.trim());
 
     const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
       method: 'POST',
@@ -548,6 +649,7 @@
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ru-RU';
     u.rate = parseFloat(settings.rate) || 1.2;
+    u.onend = () => clearAudioBuffer();
     window.speechSynthesis.speak(u);
   }
 
@@ -556,10 +658,7 @@
   let repeatTapTimer = null, repeatTapCount = 0;
 
   async function startCombatMode() {
-    if (!settings.groqKey) {
-      alert('Укажите Groq API Key в настройках (⚙️).');
-      return;
-    }
+    if (!settings.groqKey) { alert('Укажите Groq API Key в настройках (⚙️).'); return; }
     if (settings.llmProvider !== 'groq' && !settings.geminiKey) {
       alert('Укажите Gemini API Key или переключите LLM на «Только Groq» в настройках (⚙️).');
       return;
