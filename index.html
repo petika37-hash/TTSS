@@ -142,11 +142,19 @@
   <div class="modal-box">
     <h3>Настройки</h3>
     <div class="field">
+      <label>Мозг (LLM)</label>
+      <select id="set-llm-provider">
+        <option value="auto">Gemini + авторезерв Groq Llama 3.3</option>
+        <option value="groq">Только Groq (Llama 3.3 70B — быстро и стабильно)</option>
+        <option value="gemini">Только Gemini (3.5 Flash Lite)</option>
+      </select>
+    </div>
+    <div class="field">
       <label>Gemini API Key (Google AI Studio)</label>
       <input type="password" id="set-gemini-key" placeholder="AIza...">
     </div>
     <div class="field">
-      <label>Groq API Key (Whisper STT)</label>
+      <label>Groq API Key (Whisper STT + резервная LLM)</label>
       <input type="password" id="set-groq-key" placeholder="gsk_...">
     </div>
     <div class="field">
@@ -205,6 +213,7 @@
 
   let settings = JSON.parse(localStorage.getItem('va_settings') || '{}');
   settings = {
+    llmProvider: settings.llmProvider || 'auto',
     geminiKey: settings.geminiKey || '',
     groqKey: settings.groqKey || '',
     sttPrompt: settings.sttPrompt || '',
@@ -366,7 +375,7 @@
     renderMessages();
 
     try {
-      const reply = await askGemini(chat, false);
+      const reply = await askLLM(chat, false);
       if (reply) {
         chat.messages.push({ role: 'model', text: reply });
         await dbPut(chat);
@@ -379,8 +388,37 @@
     }
   }
 
-  // --- API Calls ---
-  async function askGemini(chat, isVoiceMode) {
+  // --- LLM Calls (Gemini + Groq Fallback) ---
+  async function askGroqLLM(chat, isVoiceMode) {
+    if (!settings.groqKey) throw new Error('Не указан Groq API Key');
+    const messages = [];
+    if (isVoiceMode && settings.sysPrompt.trim()) {
+      messages.push({ role: 'system', content: settings.sysPrompt.trim() });
+    }
+    chat.messages.filter(m => !m.isError).forEach(m => {
+      messages.push({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text });
+    });
+
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + settings.groqKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages })
+    });
+
+    if (res.status === 429 || res.status === 402) throw new Error('LIMIT_REACHED');
+    if (!res.ok) {
+      let detail = '';
+      try { const j = await res.json(); detail = j.error?.message || ''; } catch {}
+      throw new Error(`Groq LLM ${res.status}: ${detail || res.statusText}`);
+    }
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content || 'Нет ответа.';
+  }
+
+  async function askGemini(chat, isVoiceMode, allowFallback) {
     if (!settings.geminiKey) throw new Error('Не указан Gemini API Key');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(settings.geminiKey)}`;
     const contents = chat.messages
@@ -398,6 +436,9 @@
       body: JSON.stringify(body)
     });
 
+    if (allowFallback && (res.status === 503 || res.status === 429) && settings.groqKey) {
+      return await askGroqLLM(chat, isVoiceMode);
+    }
     if (res.status === 429 || res.status === 402) throw new Error('LIMIT_REACHED');
     if (!res.ok) {
       let detail = '';
@@ -408,6 +449,13 @@
     return data.candidates?.[0]?.content?.parts?.[0]?.text || 'Нет ответа.';
   }
 
+  async function askLLM(chat, isVoiceMode) {
+    if (settings.llmProvider === 'groq') return await askGroqLLM(chat, isVoiceMode);
+    if (settings.llmProvider === 'gemini') return await askGemini(chat, isVoiceMode, false);
+    return await askGemini(chat, isVoiceMode, true); // auto
+  }
+
+  // --- STT (Groq Whisper Large v3) ---
   async function transcribeGroq(wavBlob) {
     if (!settings.groqKey) throw new Error('Не указан Groq API Key');
     const fd = new FormData();
@@ -428,13 +476,13 @@
     if (!res.ok) {
       let detail = '';
       try { const j = await res.json(); detail = j.error?.message || ''; } catch {}
-      throw new Error(`Groq ${res.status}: ${detail || res.statusText}`);
+      throw new Error(`Groq STT ${res.status}: ${detail || res.statusText}`);
     }
     const data = await res.json();
     return (data.text || '').trim();
   }
 
-  // --- Clean Native-Rate Audio Ring Buffer (No Aliasing) ---
+  // --- Clean Native-Rate Audio Ring Buffer ---
   let audioCtx, mediaStream, processor, ringBuffer, writePtr = 0, totalSamples = 0, nativeSR = 48000;
 
   async function startAudioCapture() {
@@ -508,8 +556,12 @@
   let repeatTapTimer = null, repeatTapCount = 0;
 
   async function startCombatMode() {
-    if (!settings.geminiKey || !settings.groqKey) {
-      alert('Сначала укажите ключи Gemini и Groq в настройках (⚙️).');
+    if (!settings.groqKey) {
+      alert('Укажите Groq API Key в настройках (⚙️).');
+      return;
+    }
+    if (settings.llmProvider !== 'groq' && !settings.geminiKey) {
+      alert('Укажите Gemini API Key или переключите LLM на «Только Groq» в настройках (⚙️).');
       return;
     }
     try {
@@ -553,7 +605,7 @@
       chat.messages.push({ role: 'user', text: `[Голос]: ${transcript}` });
       await dbPut(chat);
 
-      const reply = await askGemini(chat, true);
+      const reply = await askLLM(chat, true);
       chat.messages.push({ role: 'model', text: reply });
       await dbPut(chat);
 
@@ -622,6 +674,7 @@
   });
 
   function openSettings() {
+    document.getElementById('set-llm-provider').value = settings.llmProvider;
     document.getElementById('set-gemini-key').value = settings.geminiKey;
     document.getElementById('set-groq-key').value = settings.groqKey;
     document.getElementById('set-stt-prompt').value = settings.sttPrompt;
@@ -637,6 +690,7 @@
   function closeSettings() { document.getElementById('settings-modal').classList.remove('open'); }
 
   function saveSettings() {
+    settings.llmProvider = document.getElementById('set-llm-provider').value;
     settings.geminiKey = document.getElementById('set-gemini-key').value.trim();
     settings.groqKey = document.getElementById('set-groq-key').value.trim();
     settings.sttPrompt = document.getElementById('set-stt-prompt').value;
