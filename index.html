@@ -3,99 +3,128 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Voice AI Assistant</title>
+  <title>Voice AI</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <style>
     :root {
-      --bg: #0f1115;
-      --panel: #171a21;
-      --border: #262b36;
-      --text: #e6e9ef;
-      --muted: #8b949e;
-      --accent: #3b82f6;
-      --danger: #ef4444;
+      --bg: #09090b;
+      --panel: #111113;
+      --surface: #18181b;
+      --border: #27272a;
+      --border-hover: #3f3f46;
+      --text: #fafafa;
+      --muted: #71717a;
+      --white: #ffffff;
+      --black: #09090b;
+      --err-bg: #1c1010;
+      --err-border: #451a1a;
+      --err-text: #f87171;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       background: var(--bg); color: var(--text); height: 100dvh; display: flex; overflow: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
+    svg.ico { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+    /* Sidebar */
     #sidebar {
       width: 260px; background: var(--panel); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column; transition: transform 0.2s; z-index: 20;
+      display: flex; flex-direction: column; transition: transform 0.2s ease; z-index: 20;
     }
     .sidebar-header { padding: 14px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; }
-    #chat-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    #chat-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
     .chat-item {
-      padding: 10px 12px; border-radius: 8px; cursor: pointer; display: flex;
-      justify-content: space-between; align-items: center; font-size: 14px; color: var(--muted);
+      padding: 9px 11px; border-radius: 8px; cursor: pointer; display: flex;
+      justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted);
+      transition: background 0.15s, color 0.15s;
     }
-    .chat-item.active { background: #232834; color: var(--text); font-weight: 500; }
-    .chat-item-actions { display: flex; gap: 6px; opacity: 0.7; }
-    .chat-item-actions button { background: none; border: none; color: inherit; cursor: pointer; padding: 2px 4px; }
+    .chat-item:hover { color: var(--text); }
+    .chat-item.active { background: var(--surface); color: var(--text); font-weight: 500; }
+    .chat-item-actions { display: flex; gap: 4px; opacity: 0.6; }
+    .chat-item-actions button { background: none; border: none; color: inherit; cursor: pointer; padding: 4px; border-radius: 4px; }
+    .chat-item-actions button:hover { opacity: 1; color: var(--white); }
 
+    /* Main */
     #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
     header {
       height: 54px; padding: 0 14px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--panel);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--bg);
     }
     .header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    #chat-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .header-right { display: flex; gap: 8px; }
+    #chat-title { font-size: 14px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .header-right { display: flex; gap: 8px; align-items: center; }
 
     button.btn {
-      background: #232834; color: var(--text); border: 1px solid var(--border);
-      padding: 7px 12px; border-radius: 8px; font-size: 13px; cursor: pointer; white-space: nowrap;
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap; transition: background 0.15s, border-color 0.15s;
     }
-    button.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.btn:hover { border-color: var(--border-hover); }
+    button.btn-icon { padding: 8px; }
+    button.btn-primary { background: var(--white); border-color: var(--white); color: var(--black); font-weight: 600; }
+    button.btn-primary:hover { background: #e4e4e7; border-color: #e4e4e7; }
 
-    #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    /* Messages */
+    #messages { flex: 1; overflow-y: auto; padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
     .msg {
-      position: relative; max-width: 85%; padding: 10px 28px 10px 14px; border-radius: 12px;
-      font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-wrap: break-word;
+      position: relative; max-width: 85%; padding: 10px 30px 10px 14px; border-radius: 12px;
+      font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-wrap: break-word;
     }
-    .msg.user { align-self: flex-end; background: #1e3a8a; color: #fff; }
-    .msg.model { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
-    .msg.file { align-self: flex-end; background: #1f2937; border: 1px dashed var(--muted); font-size: 12px; color: var(--muted); }
-    .msg.error { align-self: center; background: #3f1515; border: 1px solid var(--danger); color: #fca5a5; font-size: 12px; max-width: 95%; }
-    .msg img { max-width: 220px; max-height: 220px; border-radius: 8px; display: block; margin-top: 6px; }
+    .msg.user { align-self: flex-end; background: #27272a; color: var(--white); }
+    .msg.model { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); color: #e4e4e7; }
+    .msg.file { align-self: flex-end; background: var(--panel); border: 1px dashed var(--border-hover); font-size: 12px; color: var(--muted); }
+    .msg.error { align-self: center; background: var(--err-bg); border: 1px solid var(--err-border); color: var(--err-text); font-size: 12px; max-width: 95%; }
+    .msg img { max-width: 220px; max-height: 220px; border-radius: 8px; display: block; margin-top: 8px; border: 1px solid var(--border); }
     .msg-del {
-      position: absolute; top: 6px; right: 6px; background: none; border: none;
-      color: inherit; opacity: 0.45; cursor: pointer; font-size: 12px; padding: 2px 4px;
+      position: absolute; top: 8px; right: 8px; background: none; border: none;
+      color: var(--muted); opacity: 0.5; cursor: pointer; padding: 2px;
     }
-    .msg-del:hover { opacity: 1; }
+    .msg-del:hover { opacity: 1; color: var(--white); }
 
+    /* Input */
     #input-area {
-      padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel);
+      padding: 12px 14px; border-top: 1px solid var(--border); background: var(--bg);
       display: flex; gap: 8px; align-items: flex-end;
     }
     #msg-input {
-      flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 10px; font-size: 14px; resize: none; max-height: 120px; font-family: inherit;
+      flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 14px; resize: none; max-height: 120px;
+      font-family: inherit; outline: none; transition: border-color 0.15s;
     }
+    #msg-input:focus { border-color: var(--border-hover); }
+    #msg-input::placeholder { color: var(--muted); }
 
+    /* Modal */
     #settings-modal {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none;
-      align-items: center; justify-content: center; z-index: 50; padding: 16px;
+      position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px;
     }
     #settings-modal.open { display: flex; }
     .modal-box {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-      width: 100%; max-width: 480px; max-height: 90dvh; overflow-y: auto; padding: 18px;
-      display: flex; flex-direction: column; gap: 14px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 440px; max-height: 90dvh; overflow-y: auto; padding: 20px;
+      display: flex; flex-direction: column; gap: 16px;
     }
-    .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-    .field label { color: var(--muted); }
+    .modal-box h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+    .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+    .field label { color: var(--muted); font-weight: 500; }
     .field input[type="text"], .field input[type="password"], .field textarea, .field select {
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit; width: 100%;
+      border-radius: 8px; padding: 9px 10px; font-size: 13px; font-family: inherit; width: 100%; outline: none;
     }
+    .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--border-hover); }
     .inline-row { display: flex; gap: 8px; align-items: center; }
-    .field-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
-    .hint { font-size: 11px; color: var(--muted); line-height: 1.35; }
+    .field-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #d4d4d8; }
+    input[type="range"] { accent-color: var(--white); width: 100%; cursor: pointer; }
+    input[type="checkbox"] { accent-color: var(--white); width: 16px; height: 16px; cursor: pointer; }
+    .divider { height: 1px; background: var(--border); }
 
+    /* Combat Screen */
     #combat-screen {
       position: fixed; inset: 0; background: #000000; z-index: 100;
       display: none; flex-direction: column; user-select: none; touch-action: none;
@@ -104,14 +133,14 @@
     .combat-zone { flex: 1; width: 100%; }
     #combat-status {
       position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-      color: #181818; font-size: 12px; pointer-events: none; text-align: center;
+      width: 4px; height: 4px; border-radius: 50%; background: #18181b; pointer-events: none;
     }
 
     #menu-btn { display: none; }
     @media (max-width: 700px) {
       #sidebar { position: fixed; inset: 0 auto 0 0; transform: translateX(-100%); }
       #sidebar.open { transform: translateX(0); }
-      #menu-btn { display: inline-block; }
+      #menu-btn { display: inline-flex; }
     }
   </style>
 </head>
@@ -119,8 +148,13 @@
 
 <aside id="sidebar">
   <div class="sidebar-header">
-    <button class="btn btn-primary" style="flex:1" onclick="createChat()">+ Новый чат</button>
-    <button class="btn" id="close-sidebar" style="display:none" onclick="toggleSidebar(false)">✕</button>
+    <button class="btn btn-primary" style="flex:1" onclick="createChat()">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      Новый чат
+    </button>
+    <button class="btn btn-icon" id="close-sidebar" style="display:none" onclick="toggleSidebar(false)">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
   </div>
   <div id="chat-list"></div>
 </aside>
@@ -128,12 +162,19 @@
 <main id="main">
   <header>
     <div class="header-left">
-      <button class="btn" id="menu-btn" onclick="toggleSidebar(true)">☰</button>
+      <button class="btn btn-icon" id="menu-btn" onclick="toggleSidebar(true)">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
       <div id="chat-title">Загрузка...</div>
     </div>
     <div class="header-right">
-      <button class="btn" onclick="openSettings()">⚙️</button>
-      <button class="btn btn-primary" onclick="startCombatMode()">▶ Старт</button>
+      <button class="btn btn-icon" onclick="openSettings()" title="Настройки">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <button class="btn btn-primary" onclick="startCombatMode()">
+        <svg class="ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        Старт
+      </button>
     </div>
   </header>
 
@@ -141,80 +182,99 @@
 
   <div id="input-area">
     <input type="file" id="file-input" accept=".txt,.md,.pdf,.docx,image/*" style="display:none" onchange="handleFileUpload(event)">
-    <button class="btn" onclick="document.getElementById('file-input').click()" title="Прикрепить фото, PDF, DOCX, TXT">📎</button>
-    <textarea id="msg-input" rows="1" placeholder="Инструкции, конспект или вопрос..."></textarea>
-    <button class="btn btn-primary" onclick="sendTextMessage()">↑</button>
+    <button class="btn btn-icon" onclick="document.getElementById('file-input').click()" title="Файл или фото">
+      <svg class="ico" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+    </button>
+    <textarea id="msg-input" rows="1" placeholder="Сообщение или конспект..."></textarea>
+    <button class="btn btn-primary btn-icon" onclick="sendTextMessage()">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
   </div>
 </main>
 
 <div id="settings-modal">
   <div class="modal-box">
     <h3>Настройки</h3>
+
     <div class="field">
-      <label>Мозг (LLM)</label>
+      <label>Модель</label>
       <select id="set-llm-provider">
-        <option value="auto">Gemini + авторезерв Groq</option>
-        <option value="groq">Только Groq (быстро и стабильно)</option>
-        <option value="gemini">Только Gemini (3.5 Flash Lite)</option>
+        <option value="auto">Gemini + резерв Groq</option>
+        <option value="groq">Groq</option>
+        <option value="gemini">Gemini</option>
       </select>
     </div>
+
     <div class="field">
-      <label>Gemini API Key (Google AI Studio)</label>
+      <label>Gemini API Key</label>
       <input type="password" id="set-gemini-key" placeholder="AIza...">
     </div>
+
     <div class="field">
-      <label>Groq API Key (Whisper STT + резервная LLM)</label>
+      <label>Groq API Key</label>
       <input type="password" id="set-groq-key" placeholder="gsk_...">
     </div>
+
+    <div class="divider"></div>
+
     <div class="field">
-      <label>Голос озвучки</label>
+      <label>Скорость речи: <span id="rate-val" style="color:var(--text)">1.0</span>x</label>
       <div class="inline-row">
-        <select id="set-voice"></select>
-        <button class="btn" type="button" onclick="testVoice()">🔊 Тест</button>
+        <input type="range" id="set-rate" min="0.4" max="2.0" step="0.1" oninput="document.getElementById('rate-val').textContent=this.value">
+        <button class="btn" type="button" onclick="testVoice()">Тест</button>
       </div>
     </div>
+
     <div class="field">
-      <label>Скорость озвучки: <span id="rate-val">1.0</span>x</label>
-      <input type="range" id="set-rate" min="0.4" max="2.0" step="0.1" oninput="document.getElementById('rate-val').textContent=this.value">
-    </div>
-    <div class="field">
-      <label>Микрофон (устройство ввода)</label>
+      <label>Микрофон</label>
       <div class="inline-row">
         <select id="set-mic"></select>
-        <button class="btn" type="button" onclick="refreshMics(true)" title="Обновить список микрофонов">🔄</button>
+        <button class="btn btn-icon" type="button" onclick="refreshMics(true)" title="Обновить">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        </button>
       </div>
-      <div class="hint">Вывод звука (динамик / наушники) управляется системой Android автоматически.</div>
     </div>
+
     <div class="field">
-      <label>Словарь терминов для распознавания речи (Whisper)</label>
-      <textarea id="set-stt-prompt" rows="2" placeholder="диод Шоттки, ФЧХ, АЧХ, транзистор, ВАХ, ОУ..."></textarea>
-    </div>
-    <div class="field">
-      <label>Универсальный системный промпт</label>
-      <textarea id="set-sys-prompt" rows="4"></textarea>
-    </div>
-    <div class="field">
-      <label>Длина аудио-буфера (секунд)</label>
+      <label>Буфер записи</label>
       <select id="set-buffer">
-        <option value="30">30 секунд</option>
-        <option value="45">45 секунд</option>
-        <option value="60">60 секунд</option>
+        <option value="30">30 сек</option>
+        <option value="45">45 сек</option>
+        <option value="60">60 сек</option>
       </select>
     </div>
+
+    <div class="divider"></div>
+
+    <div class="field">
+      <label>Словарь терминов</label>
+      <textarea id="set-stt-prompt" rows="2" placeholder="диод Шоттки, ФЧХ, АЧХ, транзистор..."></textarea>
+    </div>
+
+    <div class="field">
+      <label>Системный промпт</label>
+      <textarea id="set-sys-prompt" rows="4"></textarea>
+    </div>
+
     <div class="field-row">
-      <span>Еле заметный виброотклик (15 мс)</span>
+      <span>Виброотклик</span>
       <input type="checkbox" id="set-vibrate">
     </div>
+
     <div class="field-row">
-      <span>Поменять зоны местами (Верх ↔ Низ)</span>
+      <span>Инверсия зон (Верх ↔ Низ)</span>
       <input type="checkbox" id="set-swap">
     </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
-      <button class="btn" onclick="exportChats()">Экспорт JSON</button>
-      <button class="btn" onclick="document.getElementById('import-input').click()">Импорт JSON</button>
+
+    <div class="divider"></div>
+
+    <div style="display:flex; gap:8px;">
+      <button class="btn" style="flex:1" onclick="exportChats()">Экспорт</button>
+      <button class="btn" style="flex:1" onclick="document.getElementById('import-input').click()">Импорт</button>
       <input type="file" id="import-input" accept=".json" style="display:none" onchange="importChats(event)">
     </div>
-    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
       <button class="btn" onclick="closeSettings()">Отмена</button>
       <button class="btn btn-primary" onclick="saveSettings()">Сохранить</button>
     </div>
@@ -224,7 +284,7 @@
 <div id="combat-screen">
   <div id="zone-top" class="combat-zone"></div>
   <div id="zone-bottom" class="combat-zone"></div>
-  <div id="combat-status">●</div>
+  <div id="combat-status"></div>
 </div>
 
 <script>
@@ -240,7 +300,6 @@
     llmProvider: settings.llmProvider || 'auto',
     geminiKey: settings.geminiKey || '',
     groqKey: settings.groqKey || '',
-    voiceURI: settings.voiceURI || '',
     micId: settings.micId || '',
     sttPrompt: settings.sttPrompt || '',
     sysPrompt: settings.sysPrompt || DEFAULT_SYS_PROMPT,
@@ -252,45 +311,11 @@
 
   let db, chats = [], activeChatId = null;
 
-  // --- Voices & Microphones ---
-  function populateVoices() {
-    const sel = document.getElementById('set-voice');
-    if (!sel) return;
-    const voices = window.speechSynthesis.getVoices() || [];
-    const current = sel.value || settings.voiceURI;
-    sel.innerHTML = '<option value="">По умолчанию (системный)</option>';
-
-    const sorted = [...voices].sort((a, b) => {
-      const aRu = a.lang.toLowerCase().startsWith('ru') ? 0 : 1;
-      const bRu = b.lang.toLowerCase().startsWith('ru') ? 0 : 1;
-      if (aRu !== bRu) return aRu - bRu;
-      return a.name.localeCompare(b.name);
-    });
-
-    sorted.forEach(v => {
-      const opt = document.createElement('option');
-      opt.value = v.voiceURI;
-      opt.textContent = `${v.name} (${v.lang})`;
-      sel.appendChild(opt);
-    });
-    sel.value = current;
-  }
-
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.onvoiceschanged = populateVoices;
-    populateVoices();
-  }
-
   function testVoice() {
     window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance('Проверка голоса и скорости чтения. Диод Шоттки.');
+    const u = new SpeechSynthesisUtterance('Проверка скорости речи. Диод Шоттки.');
     u.lang = 'ru-RU';
     u.rate = parseFloat(document.getElementById('set-rate').value) || 1.0;
-    const uri = document.getElementById('set-voice').value;
-    if (uri) {
-      const v = window.speechSynthesis.getVoices().find(x => x.voiceURI === uri);
-      if (v) u.voice = v;
-    }
     window.speechSynthesis.speak(u);
   }
 
@@ -305,7 +330,7 @@
       const devices = await navigator.mediaDevices.enumerateDevices();
       const mics = devices.filter(d => d.kind === 'audioinput');
       const current = sel.value || settings.micId;
-      sel.innerHTML = '<option value="">По умолчанию (система)</option>';
+      sel.innerHTML = '<option value="">По умолчанию</option>';
       mics.forEach((m, i) => {
         const opt = document.createElement('option');
         opt.value = m.deviceId;
@@ -318,7 +343,6 @@
     }
   }
 
-  // --- IndexedDB ---
   function initDB() {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open('VoiceAssistantDB', 1);
@@ -358,14 +382,14 @@
 
   async function loadChats() {
     chats = await dbGetAll();
-    if (chats.length === 0) { await createChat('Основной чат'); return; }
+    if (chats.length === 0) { await createChat('Основной'); return; }
     if (!activeChatId || !chats.find(c => c.id === activeChatId)) activeChatId = chats[0].id;
     renderSidebar();
     renderMessages();
   }
 
   async function createChat(name) {
-    const title = name || prompt('Название чата (например, Электроника):', 'Новый предмет') || 'Новый чат';
+    const title = name || prompt('Название чата:', 'Новый чат') || 'Новый чат';
     const chat = { id: 'c_' + Date.now(), title, messages: [], updated: Date.now() };
     await dbPut(chat);
     activeChatId = chat.id;
@@ -382,7 +406,7 @@
 
   async function deleteChat(id, e) {
     e.stopPropagation();
-    if (!confirm('Удалить этот чат?')) return;
+    if (!confirm('Удалить чат?')) return;
     await dbDelete(id);
     if (activeChatId === id) activeChatId = null;
     await loadChats();
@@ -408,8 +432,12 @@
       div.innerHTML = `
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.title)}</span>
         <div class="chat-item-actions">
-          <button onclick="renameChat('${c.id}', event)">✎</button>
-          <button onclick="deleteChat('${c.id}', event)">🗑</button>
+          <button onclick="renameChat('${c.id}', event)" title="Переименовать">
+            <svg class="ico" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+          </button>
+          <button onclick="deleteChat('${c.id}', event)" title="Удалить">
+            <svg class="ico" style="width:14px;height:14px" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          </button>
         </div>`;
       list.appendChild(div);
     });
@@ -427,20 +455,20 @@
 
       const delBtn = document.createElement('button');
       delBtn.className = 'msg-del';
-      delBtn.textContent = '✕';
+      delBtn.innerHTML = '<svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>';
       delBtn.onclick = () => deleteMessage(idx);
       div.appendChild(delBtn);
 
       if (m.imageData) {
         const label = document.createElement('div');
-        label.textContent = `🖼️ Фото: ${m.fileName}`;
+        label.textContent = m.fileName;
         div.appendChild(label);
         const img = document.createElement('img');
         img.src = `data:${m.mimeType};base64,${m.imageData}`;
         div.appendChild(img);
       } else {
         const span = document.createElement('span');
-        span.textContent = m.isFile ? `📎 Файл: ${m.fileName} (${m.text.length} симв.)` : m.text;
+        span.textContent = m.isFile ? `${m.fileName} (${m.text.length} симв.)` : m.text;
         div.appendChild(span);
       }
       box.appendChild(div);
@@ -450,7 +478,7 @@
 
   function toggleSidebar(open) {
     document.getElementById('sidebar').classList.toggle('open', open);
-    document.getElementById('close-sidebar').style.display = open ? 'inline-block' : 'none';
+    document.getElementById('close-sidebar').style.display = open ? 'inline-flex' : 'none';
   }
 
   function escapeHtml(s) {
@@ -472,8 +500,7 @@
         const c = document.createElement('canvas');
         c.width = w; c.height = h;
         c.getContext('2d').drawImage(img, 0, 0, w, h);
-        const dataUrl = c.toDataURL('image/jpeg', 0.78);
-        resolve(dataUrl.split(',')[1]);
+        resolve(c.toDataURL('image/jpeg', 0.78).split(',')[1]);
       };
       img.onerror = reject;
       img.src = url;
@@ -506,20 +533,20 @@
           text += content.items.map(it => it.str).join(' ') + '\n';
         }
         if (text.trim().length < 50) {
-          alert('В этом PDF почти нет текста (похоже на скан/фото). Прикрепите нужные страницы как обычные картинки/скриншоты.');
+          alert('В PDF нет текстового слоя (скан). Прикрепите скриншотом.');
           e.target.value = '';
           return;
         }
-        chat.messages.push({ role: 'user', text: `[Конспект из PDF ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
+        chat.messages.push({ role: 'user', text: `[PDF ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
       } else if (name.endsWith('.docx')) {
         const buf = await file.arrayBuffer();
         const res = await mammoth.extractRawText({ arrayBuffer: buf });
-        chat.messages.push({ role: 'user', text: `[Конспект из DOCX ${file.name}]:\n${res.value}`, isFile: true, fileName: file.name });
+        chat.messages.push({ role: 'user', text: `[DOCX ${file.name}]:\n${res.value}`, isFile: true, fileName: file.name });
       } else if (name.endsWith('.txt') || name.endsWith('.md')) {
         const text = await file.text();
-        chat.messages.push({ role: 'user', text: `[Конспект из файла ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
+        chat.messages.push({ role: 'user', text: `[Файл ${file.name}]:\n${text}`, isFile: true, fileName: file.name });
       } else {
-        alert('Поддерживаются только фото (JPG/PNG/WEBP), PDF, DOCX, TXT и MD.');
+        alert('Формат не поддерживается.');
         e.target.value = '';
         return;
       }
@@ -527,7 +554,7 @@
       await dbPut(chat);
       renderMessages();
     } catch (err) {
-      alert('Ошибка чтения файла: ' + err.message);
+      alert('Ошибка файла: ' + err.message);
     }
     e.target.value = '';
   }
@@ -550,13 +577,12 @@
         renderMessages();
       }
     } catch (err) {
-      chat.messages.push({ role: 'model', text: '⚠️ ' + err.message, isError: true });
+      chat.messages.push({ role: 'model', text: err.message, isError: true });
       await dbPut(chat);
       renderMessages();
     }
   }
 
-  // --- LLM Calls ---
   async function askGroqLLM(chat, isVoiceMode) {
     if (!settings.groqKey) throw new Error('Не указан Groq API Key');
     const validMsgs = chat.messages.filter(m => !m.isError);
@@ -572,7 +598,7 @@
         messages.push({
           role: 'user',
           content: [
-            { type: 'text', text: m.text || 'Изучи это изображение.' },
+            { type: 'text', text: m.text || 'Изучи изображение.' },
             { type: 'image_url', image_url: { url: `data:${m.mimeType};base64,${m.imageData}` } }
           ]
         });
@@ -594,7 +620,7 @@
     if (!res.ok) {
       let detail = '';
       try { const j = await res.json(); detail = j.error?.message || ''; } catch {}
-      throw new Error(`Groq LLM ${res.status}: ${detail || res.statusText}`);
+      throw new Error(`Groq ${res.status}: ${detail || res.statusText}`);
     }
     const data = await res.json();
     return data.choices?.[0]?.message?.content || 'Нет ответа.';
@@ -666,18 +692,11 @@
     return (data.text || '').trim();
   }
 
-  // --- Audio Ring Buffer ---
   let audioCtx, mediaStream, processor, ringBuffer, writePtr = 0, totalSamples = 0, nativeSR = 48000;
 
   async function startAudioCapture() {
-    const audioConstraints = {
-      echoCancellation: false,
-      noiseSuppression: true,
-      autoGainControl: true
-    };
-    if (settings.micId) {
-      audioConstraints.deviceId = { ideal: settings.micId };
-    }
+    const audioConstraints = { echoCancellation: false, noiseSuppression: true, autoGainControl: true };
+    if (settings.micId) audioConstraints.deviceId = { ideal: settings.micId };
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     nativeSR = audioCtx.sampleRate;
@@ -738,10 +757,6 @@
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ru-RU';
     u.rate = parseFloat(settings.rate) || 1.0;
-    if (settings.voiceURI) {
-      const v = window.speechSynthesis.getVoices().find(x => x.voiceURI === settings.voiceURI);
-      if (v) u.voice = v;
-    }
     u.onend = () => clearAudioBuffer();
     window.speechSynthesis.speak(u);
   }
@@ -751,9 +766,9 @@
   let repeatTapTimer = null, repeatTapCount = 0;
 
   async function startCombatMode() {
-    if (!settings.groqKey) { alert('Укажите Groq API Key в настройках (⚙️).'); return; }
+    if (!settings.groqKey) { alert('Укажите Groq API Key в настройках.'); return; }
     if (settings.llmProvider !== 'groq' && !settings.geminiKey) {
-      alert('Укажите Gemini API Key или переключите LLM на «Только Groq» в настройках (⚙️).');
+      alert('Укажите Gemini API Key или выберите Groq в настройках.');
       return;
     }
     try {
@@ -805,7 +820,7 @@
       if (lastAnswers.length > 3) lastAnswers.pop();
       speak(reply);
     } catch (err) {
-      chat.messages.push({ role: 'model', text: '⚠️ ' + err.message, isError: true });
+      chat.messages.push({ role: 'model', text: err.message, isError: true });
       await dbPut(chat);
       if (err.message === 'LIMIT_REACHED') {
         vib([25, 40, 25]);
@@ -876,8 +891,6 @@
     document.getElementById('set-buffer').value = settings.bufferSec;
     document.getElementById('set-vibrate').checked = settings.vibrate;
     document.getElementById('set-swap').checked = settings.swapZones;
-    populateVoices();
-    document.getElementById('set-voice').value = settings.voiceURI;
     refreshMics(false);
     document.getElementById('settings-modal').classList.add('open');
   }
@@ -891,7 +904,6 @@
     settings.llmProvider = document.getElementById('set-llm-provider').value;
     settings.geminiKey = document.getElementById('set-gemini-key').value.trim();
     settings.groqKey = document.getElementById('set-groq-key').value.trim();
-    settings.voiceURI = document.getElementById('set-voice').value;
     settings.micId = document.getElementById('set-mic').value;
     settings.sttPrompt = document.getElementById('set-stt-prompt').value;
     settings.sysPrompt = document.getElementById('set-sys-prompt').value;
@@ -919,8 +931,8 @@
       const arr = JSON.parse(await file.text());
       for (const c of arr) await dbPut(c);
       await loadChats();
-      alert('Чаты импортированы');
-    } catch { alert('Ошибка импорта JSON'); }
+      alert('Импортировано');
+    } catch { alert('Ошибка JSON'); }
     e.target.value = '';
   }
 
